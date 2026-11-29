@@ -134,6 +134,7 @@ from mycelium.destructive_confirm import (
     STORAGE_POSTGRES,
     STORAGE_REDIS,
     STORAGE_SQLITE,
+    DestructiveConfirmPolicy,
     FileDestructiveGrantStore,
     InMemoryDestructiveGrantStore,
     PostgresDestructiveGrantStore,
@@ -144,6 +145,7 @@ from mycelium.destructive_confirm import (
 )
 from mycelium.entity_guard import (
     MISSING_POLICY_ERROR,
+    EntityGuardPolicy,
     apply_entity_guard,
     entity_guard_policy_for_tool,
 )
@@ -199,6 +201,7 @@ from mycelium.scope_guard import (
     apply_scope_guard,
 )
 from mycelium.secret_protection import (
+    SecretArgsPolicy,
     apply_secret_args,
 )
 from mycelium.session import Session
@@ -245,6 +248,7 @@ from mycelium.use_time_currency import (
     MISSING_POLICY_ERROR as USE_TIME_MISSING_POLICY_ERROR,
 )
 from mycelium.use_time_currency import (
+    UseTimeCurrencyPolicy,
     apply_use_time_currency,
     set_use_time_currency_policy,
     use_time_currency_policy_for_tool,
@@ -464,53 +468,71 @@ class MyceliumConfig:
 
     def secret_args_applies(self, name: str, tool_config: ToolConfig | None = None) -> bool:
         """Whether secret-in-args scanning should wrap this tool."""
+        return self._applicable_secret_args_policy(name, tool_config) is not None
+
+    def _applicable_secret_args_policy(
+        self, name: str, tool_config: ToolConfig | None
+    ) -> SecretArgsPolicy | None:
         if self.secret_args is None:
-            return False
+            return None
         policy = secret_args_policy_from_mapping(self.secret_args)
         if not policy.enabled:
-            return False
+            return None
         cfg = tool_config if tool_config is not None else self.tools.get(name)
         if cfg is not None and cfg.secret_args is False:
-            return False
-        if name in policy.allow_tools:
-            return False
-        return True
+            return None
+        return policy if name not in policy.allow_tools else None
 
     def entity_guard_applies(self, name: str, tool_config: ToolConfig | None = None) -> bool:
         """Whether destination-policy checking should wrap this tool."""
+        return self._applicable_entity_guard_policy(name, tool_config) is not None
+
+    def _applicable_entity_guard_policy(
+        self, name: str, tool_config: ToolConfig | None
+    ) -> EntityGuardPolicy | None:
         if self.entity_guard is None:
-            return False
+            return None
         policy = entity_guard_policy_from_mapping(self.entity_guard)
         if not policy.enabled:
-            return False
+            return None
         cfg = tool_config if tool_config is not None else self.tools.get(name)
         if cfg is not None and cfg.entity_guard is False:
-            return False
-        return name in policy.tools
+            return None
+        return policy if name in policy.tools else None
 
     def destructive_confirm_applies(self, name: str, tool_config: ToolConfig | None = None) -> bool:
         """Whether destructive-confirm should wrap this tool."""
+        return self._applicable_destructive_confirm_policy(name, tool_config) is not None
+
+    def _applicable_destructive_confirm_policy(
+        self, name: str, tool_config: ToolConfig | None
+    ) -> DestructiveConfirmPolicy | None:
         if self.destructive_confirm is None:
-            return False
+            return None
         policy = destructive_confirm_policy_from_mapping(self.destructive_confirm)
         if not policy.enabled:
-            return False
+            return None
         cfg = tool_config if tool_config is not None else self.tools.get(name)
         if cfg is not None and cfg.destructive_confirm is False:
-            return False
-        return name in policy.tools
+            return None
+        return policy if name in policy.tools else None
 
     def use_time_currency_applies(self, name: str, tool_config: ToolConfig | None = None) -> bool:
         """Whether use-time currency should wrap this tool."""
+        return self._applicable_use_time_currency_policy(name, tool_config) is not None
+
+    def _applicable_use_time_currency_policy(
+        self, name: str, tool_config: ToolConfig | None
+    ) -> UseTimeCurrencyPolicy | None:
         if self.use_time_currency is None:
-            return False
+            return None
         policy = use_time_currency_policy_from_mapping(self.use_time_currency)
         if not policy.enabled:
-            return False
+            return None
         cfg = tool_config if tool_config is not None else self.tools.get(name)
         if cfg is not None and cfg.use_time_currency is False:
-            return False
-        return name in policy.tools
+            return None
+        return policy if name in policy.tools else None
 
     def build_destructive_grant_store(self) -> Any:
         """Build (once) the grant store declared by ``destructive_confirm:``."""
@@ -580,12 +602,13 @@ class MyceliumConfig:
             return
         set_authority_window_policy(authority_window_policy_from_mapping(raw))
 
-    def _activate_use_time_currency(self) -> None:
+    def _activate_use_time_currency(self, policy: UseTimeCurrencyPolicy | None = None) -> None:
         """Bind process policy for use-time currency checks."""
-        raw = self.use_time_currency
-        if raw is None:
-            return
-        set_use_time_currency_policy(use_time_currency_policy_from_mapping(raw))
+        if policy is None:
+            if self.use_time_currency is None:
+                return
+            policy = use_time_currency_policy_from_mapping(self.use_time_currency)
+        set_use_time_currency_policy(policy)
 
     def apply_tool(
         self,
@@ -600,10 +623,10 @@ class MyceliumConfig:
         applies_budget = self.budget_guard_applies(name, tool_config)
         applies_scope = self.scope_guard_applies(name, tool_config)
         applies_state = self.state_authority_applies(name, tool_config)
-        applies_secret = self.secret_args_applies(name, tool_config)
-        applies_entity = self.entity_guard_applies(name, tool_config)
-        applies_destructive = self.destructive_confirm_applies(name, tool_config)
-        applies_use_time = self.use_time_currency_applies(name, tool_config)
+        secret_policy = self._applicable_secret_args_policy(name, tool_config)
+        entity_policy = self._applicable_entity_guard_policy(name, tool_config)
+        destructive_policy = self._applicable_destructive_confirm_policy(name, tool_config)
+        use_time_policy = self._applicable_use_time_currency_policy(name, tool_config)
         if tool_config.secret_fields:
             setattr(func, "_mycelium_secret_fields", tool_config.secret_fields)
         if (
@@ -612,10 +635,10 @@ class MyceliumConfig:
             and not applies_budget
             and not applies_scope
             and not applies_state
-            and not applies_secret
-            and not applies_entity
-            and not applies_destructive
-            and not applies_use_time
+            and secret_policy is None
+            and entity_policy is None
+            and destructive_policy is None
+            and use_time_policy is None
         ):
             return func
         if _check_existing_config_wrapper(func, kind="tool", name=name):
@@ -744,19 +767,18 @@ class MyceliumConfig:
             )
 
         # Use-time currency outside claim: authorize before claim, use inside ledger.
-        if applies_use_time:
-            self._activate_use_time_currency()
-            policy = use_time_currency_policy_from_mapping(self.use_time_currency or {})
+        if use_time_policy is not None:
+            self._activate_use_time_currency(use_time_policy)
             if (
                 self.profile == PROFILE_PRODUCTION
-                and policy.missing_policy != USE_TIME_MISSING_POLICY_ERROR
+                and use_time_policy.missing_policy != USE_TIME_MISSING_POLICY_ERROR
             ):
                 raise ConfigError(
                     f"profile is {PROFILE_PRODUCTION!r} but "
-                    f"use_time_currency.missing_policy is {policy.missing_policy!r}; "
+                    f"use_time_currency.missing_policy is {use_time_policy.missing_policy!r}; "
                     "production requires 'error'"
                 )
-            tool_policy = use_time_currency_policy_for_tool(policy, name)
+            tool_policy = use_time_currency_policy_for_tool(use_time_policy, name)
             if uses_atomic_decision_policy:
                 atomic_policy_kwargs["use_time_policy"] = tool_policy
             else:
@@ -768,20 +790,19 @@ class MyceliumConfig:
                 )
 
         # Destructive confirm outside claim: ungranted objects never execute.
-        if applies_destructive:
+        if destructive_policy is not None:
             self._activate_authority_window()
-            policy = destructive_confirm_policy_from_mapping(self.destructive_confirm or {})
             if (
                 self.profile == PROFILE_PRODUCTION
-                and policy.missing_policy != DESTRUCTIVE_MISSING_POLICY_ERROR
+                and destructive_policy.missing_policy != DESTRUCTIVE_MISSING_POLICY_ERROR
             ):
                 raise ConfigError(
                     f"profile is {PROFILE_PRODUCTION!r} but "
-                    f"destructive_confirm.missing_policy is {policy.missing_policy!r}; "
+                    f"destructive_confirm.missing_policy is {destructive_policy.missing_policy!r}; "
                     "production requires 'error'"
                 )
             store = self.build_destructive_grant_store()
-            tool_policy = destructive_confirm_policy_for_tool(policy, name)
+            tool_policy = destructive_confirm_policy_for_tool(destructive_policy, name)
             if uses_atomic_decision_policy:
                 atomic_policy_kwargs["destructive_policy"] = tool_policy
                 atomic_policy_kwargs["destructive_store"] = store
@@ -795,19 +816,23 @@ class MyceliumConfig:
                 )
 
         # Destination policy outside claim: unauthorized recipients never execute.
-        if applies_entity:
+        if entity_policy is not None:
             from dataclasses import replace as _replace_policy
 
-            policy = entity_guard_policy_from_mapping(self.entity_guard or {})
-            if policy.policy_version == "unspecified" and self.transition is not None:
-                policy = _replace_policy(policy, policy_version=self.transition.policy_version)
-            if self.profile == PROFILE_PRODUCTION and policy.missing_policy != MISSING_POLICY_ERROR:
+            if entity_policy.policy_version == "unspecified" and self.transition is not None:
+                entity_policy = _replace_policy(
+                    entity_policy, policy_version=self.transition.policy_version
+                )
+            if (
+                self.profile == PROFILE_PRODUCTION
+                and entity_policy.missing_policy != MISSING_POLICY_ERROR
+            ):
                 raise ConfigError(
                     f"profile is {PROFILE_PRODUCTION!r} but "
-                    f"entity_guard.missing_policy is {policy.missing_policy!r}; "
+                    f"entity_guard.missing_policy is {entity_policy.missing_policy!r}; "
                     "production requires 'error'"
                 )
-            tool_policy = entity_guard_policy_for_tool(policy, name)
+            tool_policy = entity_guard_policy_for_tool(entity_policy, name)
             if uses_atomic_decision_policy:
                 atomic_policy_kwargs["entity_policy"] = tool_policy
             else:
@@ -818,29 +843,32 @@ class MyceliumConfig:
                 )
 
         # Secret-in-args outside every other guard: scan before claim/fingerprint.
-        if applies_secret:
-            policy = secret_args_policy_from_mapping(self.secret_args or {})
-            if self.profile == PROFILE_PRODUCTION and consequential and policy.policy != "error":
+        if secret_policy is not None:
+            if (
+                self.profile == PROFILE_PRODUCTION
+                and consequential
+                and secret_policy.policy != "error"
+            ):
                 raise ConfigError(
                     f"profile is {PROFILE_PRODUCTION!r} but secret_args.policy "
-                    f"is {policy.policy!r}; consequential tool {name!r} requires "
+                    f"is {secret_policy.policy!r}; consequential tool {name!r} requires "
                     "'error'"
                 )
             if uses_atomic_decision_policy:
-                atomic_policy_kwargs["secret_policy"] = policy
+                atomic_policy_kwargs["secret_policy"] = secret_policy
                 atomic_policy_kwargs["secret_fields"] = tool_config.secret_fields
                 atomic_policy_kwargs["consequential"] = consequential
             else:
                 func = apply_secret_args(
                     func,
-                    policy,
+                    secret_policy,
                     tool_name=name,
                     secret_fields=tool_config.secret_fields,
                     consequential=consequential,
                 )
 
         if atomic_policy_kwargs:
-            if applies_destructive or applies_use_time:
+            if destructive_policy is not None or use_time_policy is not None:
                 atomic_policy_kwargs["outcome_emitter"] = self.build_outcome_emitter()
             func = apply_decision_policy(
                 func,
@@ -853,10 +881,10 @@ class MyceliumConfig:
             or applies_loop
             or applies_scope
             or applies_state
-            or applies_secret
-            or applies_entity
-            or applies_destructive
-            or applies_use_time
+            or secret_policy is not None
+            or entity_policy is not None
+            or destructive_policy is not None
+            or use_time_policy is not None
         )
 
         # LangGraph outermost so it can inject scope/dispatch before inner guards.
