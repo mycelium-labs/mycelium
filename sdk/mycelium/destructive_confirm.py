@@ -26,6 +26,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ParamSpec, Protocol, TypeVar
 
+from mycelium._guard_call import _bound_mapping, _rebuild_call, _split_bookkeeping
 from mycelium.destructive_grant_approval import (
     DestructiveGrantApprovalError,
     DestructiveGrantApprovalRequest,
@@ -34,7 +35,7 @@ from mycelium.destructive_grant_approval import (
 from mycelium.entity_guard import PAYLOAD_OMITTED
 from mycelium.storage.json_file import LockedJsonDictFile
 from mycelium.tool_boundary import ToolBoundaryError
-from mycelium.transition import LEDGER_KWARG_KEYS, get_active_execution_scope
+from mycelium.transition import get_active_execution_scope
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -1035,73 +1036,6 @@ def _lookup_path(mapping: Mapping[str, Any], path: str) -> Any:
     return current
 
 
-def _split_bookkeeping(
-    func: Callable[..., Any], kwargs: dict[str, Any]
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    extra = {key: value for key, value in kwargs.items() if key in LEDGER_KWARG_KEYS}
-    known = {key: value for key, value in kwargs.items() if key not in LEDGER_KWARG_KEYS}
-    try:
-        signature = inspect.signature(func)
-    except (TypeError, ValueError):
-        return known, extra
-    if any(
-        param.kind is inspect.Parameter.VAR_KEYWORD
-        for param in signature.parameters.values()
-    ):
-        return known, extra
-    names = set(signature.parameters)
-    for key, value in list(known.items()):
-        if key not in names:
-            extra[key] = value
-            del known[key]
-    return known, extra
-
-
-def _bound_mapping(
-    func: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]
-) -> dict[str, Any]:
-    try:
-        signature = inspect.signature(func)
-        bound = signature.bind_partial(*args, **kwargs)
-        return dict(bound.arguments)
-    except (TypeError, ValueError):
-        return dict(kwargs)
-
-
-def _rebuild_call(
-    func: Callable[..., Any],
-    args: tuple[Any, ...],
-    kwargs: dict[str, Any],
-    mapping: dict[str, Any],
-    extra: dict[str, Any],
-) -> tuple[tuple[Any, ...], dict[str, Any]]:
-    new_args = list(args)
-    new_kwargs = dict(extra)
-    try:
-        signature = inspect.signature(func)
-    except (TypeError, ValueError):
-        new_kwargs.update(mapping)
-        return tuple(new_args), new_kwargs
-    positional = [
-        param
-        for param in signature.parameters.values()
-        if param.kind
-        in (
-            inspect.Parameter.POSITIONAL_ONLY,
-            inspect.Parameter.POSITIONAL_OR_KEYWORD,
-        )
-    ]
-    for index, param in enumerate(positional):
-        if param.name in mapping and index < len(new_args):
-            new_args[index] = mapping[param.name]
-        elif param.name in mapping:
-            new_kwargs[param.name] = mapping[param.name]
-    for key, value in mapping.items():
-        if key not in {param.name for param in positional}:
-            new_kwargs[key] = value
-    return tuple(new_args), new_kwargs
-
-
 def _scope_grants() -> tuple[DestructiveGrant, ...]:
     scope = get_active_execution_scope()
     if scope is None:
@@ -1615,7 +1549,7 @@ def enforce_destructive_confirm(
         )
         register_authority_for_use(bound)
     if func is not None:
-        return (*_rebuild_call(func, args, kwargs, mapping, extra), decision)
+        return (*_rebuild_call(func, args, mapping, extra), decision)
     merged = dict(mapping)
     merged.update(extra)
     return args, merged, decision

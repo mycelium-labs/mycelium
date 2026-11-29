@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import functools
 import inspect
-import ipaddress
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field, replace
@@ -19,8 +18,8 @@ from email.utils import getaddresses, parseaddr
 from typing import Any, ParamSpec, TypeVar
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+from mycelium._guard_call import _bound_mapping, _rebuild_call, _split_bookkeeping
 from mycelium.tool_boundary import ToolBoundaryError
-from mycelium.transition import LEDGER_KWARG_KEYS
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -581,27 +580,11 @@ def _host_from_url(url: str) -> str:
     return host or ""
 
 
-def _is_ip(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return True
-
-
 def _email_allowed(canonical: str, allow: DestinationAllow) -> bool:
     if canonical in allow.addresses:
         return True
     domain = canonical.rsplit("@", 1)[-1]
     return domain in allow.domains
-
-
-def _host_allowed(host: str, allow: DestinationAllow) -> bool:
-    if host in allow.hosts:
-        return True
-    if _is_ip(host):
-        return host in allow.hosts
-    return False
 
 
 def _entity_allowed(canonical: str, allow: DestinationAllow) -> bool:
@@ -629,73 +612,6 @@ def _set_path(mapping: dict[str, Any], path: str, value: Any) -> None:
             current[part] = nxt
         current = nxt
     current[parts[-1]] = value
-
-
-def _split_bookkeeping(
-    func: Callable[..., Any], kwargs: dict[str, Any]
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    extra = {key: value for key, value in kwargs.items() if key in LEDGER_KWARG_KEYS}
-    known = {key: value for key, value in kwargs.items() if key not in LEDGER_KWARG_KEYS}
-    try:
-        signature = inspect.signature(func)
-    except (TypeError, ValueError):
-        return known, extra
-    if any(
-        param.kind is inspect.Parameter.VAR_KEYWORD
-        for param in signature.parameters.values()
-    ):
-        return known, extra
-    names = set(signature.parameters)
-    for key, value in list(known.items()):
-        if key not in names:
-            extra[key] = value
-            del known[key]
-    return known, extra
-
-
-def _bound_mapping(
-    func: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]
-) -> dict[str, Any]:
-    try:
-        signature = inspect.signature(func)
-        bound = signature.bind_partial(*args, **kwargs)
-        return dict(bound.arguments)
-    except (TypeError, ValueError):
-        return dict(kwargs)
-
-
-def _rebuild_call(
-    func: Callable[..., Any],
-    args: tuple[Any, ...],
-    kwargs: dict[str, Any],
-    mapping: dict[str, Any],
-    extra: dict[str, Any],
-) -> tuple[tuple[Any, ...], dict[str, Any]]:
-    new_args = list(args)
-    new_kwargs = dict(extra)
-    try:
-        signature = inspect.signature(func)
-    except (TypeError, ValueError):
-        new_kwargs.update(mapping)
-        return tuple(new_args), new_kwargs
-    positional = [
-        param
-        for param in signature.parameters.values()
-        if param.kind
-        in (
-            inspect.Parameter.POSITIONAL_ONLY,
-            inspect.Parameter.POSITIONAL_OR_KEYWORD,
-        )
-    ]
-    for index, param in enumerate(positional):
-        if param.name in mapping and index < len(new_args):
-            new_args[index] = mapping[param.name]
-        elif param.name in mapping:
-            new_kwargs[param.name] = mapping[param.name]
-    for key, value in mapping.items():
-        if key not in {param.name for param in positional}:
-            new_kwargs[key] = value
-    return tuple(new_args), new_kwargs
 
 
 def _raise(
@@ -763,7 +679,7 @@ def _value_allowed(spec: DestinationSpec, canonical: str) -> bool:
         return _email_allowed(canonical, spec.allow)
     if spec.dest_type in {DEST_HTTPS_URL, DEST_HOST}:
         host = _host_from_url(canonical) if spec.dest_type == DEST_HTTPS_URL else canonical
-        return _host_allowed(host, spec.allow)
+        return host in spec.allow.hosts
     return _entity_allowed(canonical, spec.allow)
 
 
@@ -922,7 +838,7 @@ def enforce_entity_guard(
     )
     _decision_var.set(decision)
     if func is not None:
-        return (*_rebuild_call(func, args, kwargs, mapping, extra), decision)
+        return (*_rebuild_call(func, args, mapping, extra), decision)
     merged = dict(mapping)
     merged.update(extra)
     return args, merged, decision
