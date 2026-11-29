@@ -5,6 +5,18 @@ small PyPI versions. Pre-release checklist: [sdk/docs/RELEASE.md](sdk/docs/RELEA
 
 ## Unreleased
 
+## 1.38.8 (2026-11-29)
+
+### Fixed
+
+- Apply the same YAML policy validation in CLI preflight and runtime configuration loading.
+
+### Runtime
+
+- Share tool argument handling across the entity and destructive-confirmation guards.
+- Reuse typed policies during tool registration and share completion bookkeeping across sync and async ledger calls.
+- Remove an unused sidecar CLI handler.
+
 ## 1.38.7 (2026-11-28)
 
 ### Runtime and release
