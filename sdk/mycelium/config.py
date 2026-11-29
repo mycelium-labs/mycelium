@@ -338,8 +338,7 @@ _GUARD_MARKERS = (
 )
 
 
-def load_config_from_string(text: str) -> MyceliumConfig:
-    """Parse Mycelium config from a YAML string."""
+def _parse_yaml_config(text: str, *, activate_runtime: bool) -> MyceliumConfig:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
@@ -348,29 +347,29 @@ def load_config_from_string(text: str) -> MyceliumConfig:
     if data is None:
         data = {}
 
-    return _parse_config(data)
+    return _parse_config(data, activate_runtime=activate_runtime)
+
+
+def load_config_from_string(text: str) -> MyceliumConfig:
+    """Parse Mycelium config from a YAML string."""
+    return _parse_yaml_config(text, activate_runtime=True)
+
+
+def _read_config_file(path: str | Path) -> str:
+    path = Path(path)
+    if not path.is_file():
+        raise ConfigError(f"config file not found: {path}")
+    return path.read_text(encoding="utf-8")
 
 
 def load_config(path: str | Path) -> MyceliumConfig:
     """Load Mycelium config from a YAML file."""
-    path = Path(path)
-    if not path.is_file():
-        raise ConfigError(f"config file not found: {path}")
-
-    text = path.read_text(encoding="utf-8")
-    return load_config_from_string(text)
+    return load_config_from_string(_read_config_file(path))
 
 
 def _load_config_for_preflight(path: str | Path) -> MyceliumConfig:
     """Validate config without activating application-owned runtime hooks."""
-    path = Path(path)
-    if not path.is_file():
-        raise ConfigError(f"config file not found: {path}")
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        raise ConfigError(f"invalid YAML: {exc}") from exc
-    return _parse_config(data or {}, activate_runtime=False)
+    return _parse_yaml_config(_read_config_file(path), activate_runtime=False)
 
 
 __all__ = [
