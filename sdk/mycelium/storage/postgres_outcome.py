@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from mycelium.outcome_emit import OutcomeRow, OutcomeStorage
-from mycelium.storage._helpers import redact_secrets
+from mycelium.storage._helpers import decode_payload, redact_secrets
 
 _TABLE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -31,12 +31,6 @@ def _require_psycopg() -> Any:
             "Install with: pip install 'mycelium-runtime[postgres]'"
         ) from exc
     return psycopg, sql
-
-
-def _payload_dict(raw: Any) -> dict[str, Any]:
-    if isinstance(raw, dict):
-        return dict(raw)
-    return dict(json.loads(raw))
 
 
 class PostgresOutcomeStorage(OutcomeStorage):
@@ -174,7 +168,7 @@ class PostgresOutcomeStorage(OutcomeStorage):
                 rows = conn.execute(query).fetchall()
         except Exception as exc:
             raise self._wrap_error(exc, action="list_all") from exc
-        return [OutcomeRow.from_dict(_payload_dict(row[0])) for row in rows]
+        return [OutcomeRow.from_dict(decode_payload(row[0])) for row in rows]
 
 
 __all__ = ["PostgresOutcomeStorage"]

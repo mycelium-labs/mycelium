@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, TypeVar
 
-from mycelium.storage._helpers import ClaimOutcome
+from mycelium.storage._helpers import ClaimOutcome, effect_id_for_entry, effect_id_from_payload
 from mycelium.storage.transition_query import TransitionPage, decode_cursor, encode_cursor
 
 E = TypeVar("E")
@@ -153,14 +153,6 @@ class RedisEntryStorage:
         self._indexes_ready = True
 
     @staticmethod
-    def _effect_id_for_entry(entry: Any) -> str:
-        return str(getattr(entry, "effect_id", None) or entry.request_id)
-
-    @staticmethod
-    def _effect_id_from_payload(payload: dict[str, Any], request_id: str) -> str:
-        return str(payload.get("effect_id") or request_id)
-
-    @staticmethod
     def _fence_from_payload(raw: str | None) -> int:
         if raw is None:
             return 0
@@ -222,7 +214,7 @@ class RedisEntryStorage:
                         return None
                     tomb = self._from_dict(json.loads(tomb_raw))
                     ghost = self._ghost_from_tombstone(tomb, now=now)
-                    effect_id = self._effect_id_for_entry(ghost)
+                    effect_id = effect_id_for_entry(ghost)
                     effect_key = self._effect_key(effect_id)
                     pipe.watch(effect_key)
                     canonical = pipe.get(effect_key)
@@ -259,7 +251,7 @@ class RedisEntryStorage:
             request_id = str(payload.get("request_id") or "").strip()
             if not request_id:
                 continue
-            if self._effect_id_from_payload(payload, request_id) != effect_id:
+            if effect_id_from_payload(payload, request_id) != effect_id:
                 continue
             started = payload.get("started_at")
             try:
@@ -303,7 +295,7 @@ class RedisEntryStorage:
         payload = json.dumps(entry.to_dict(), default=str)
         key = self._key(entry.request_id)
         tomb_key = self._tombstone_key(entry.request_id)
-        effect_id = self._effect_id_for_entry(entry)
+        effect_id = effect_id_for_entry(entry)
         effect_key = self._effect_key(effect_id)
         incoming_fence = int(getattr(entry, "fence", 0) or 0)
         for _ in range(32):
@@ -349,7 +341,7 @@ class RedisEntryStorage:
     ) -> tuple[ClaimOutcome, E | None]:
         from mycelium.storage._helpers import claim_inflight_outcome, with_lease
 
-        effect_id = self._effect_id_for_entry(entry)
+        effect_id = effect_id_for_entry(entry)
         ttl = int(max(self._in_flight_ttl or lease_ttl or 0, lease_ttl * 4))
 
         for _ in range(32):
@@ -505,7 +497,7 @@ class RedisEntryStorage:
         from mycelium.storage._helpers import lease_allows_renew
 
         key = self._key(entry.request_id)
-        effect_id = self._effect_id_for_entry(entry)
+        effect_id = effect_id_for_entry(entry)
         effect_key = self._effect_key(effect_id)
         payload = json.dumps(entry.to_dict(), default=str)
         for _ in range(32):
@@ -649,7 +641,7 @@ class RedisEntryStorage:
             if raw is None:
                 continue
             payload = json.loads(raw)
-            effect_id = self._effect_id_from_payload(payload, request_id)
+            effect_id = effect_id_from_payload(payload, request_id)
             with self._client.pipeline(transaction=True) as pipe:
                 pipe.delete(
                     self._key(request_id),

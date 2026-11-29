@@ -12,7 +12,14 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, TypeVar
 
-from mycelium.storage._helpers import ClaimOutcome, claim_inflight_outcome, with_lease
+from mycelium.storage._helpers import (
+    ClaimOutcome,
+    claim_inflight_outcome,
+    decode_payload,
+    effect_id_for_entry,
+    effect_id_from_payload,
+    with_lease,
+)
 
 E = TypeVar("E")
 
@@ -28,12 +35,6 @@ def _validate_table_name(table: str) -> str:
             f"invalid SQLite table name {table!r}; use lowercase letters, digits, underscores"
         )
     return table  # nosec B608
-
-
-def _payload_dict(raw: Any) -> dict[str, Any]:
-    if isinstance(raw, dict):
-        return dict(raw)
-    return dict(json.loads(raw))
 
 
 class SqliteEntryStorage:
@@ -69,14 +70,6 @@ class SqliteEntryStorage:
         conn.row_factory = sqlite3.Row
         return conn
 
-    @staticmethod
-    def _effect_id_for_entry(entry: Any) -> str:
-        return str(getattr(entry, "effect_id", None) or entry.request_id)
-
-    @staticmethod
-    def _effect_id_from_row(request_id: str, payload: dict[str, Any]) -> str:
-        return str(payload.get("effect_id") or request_id)
-
     def _ensure_schema(self, conn: sqlite3.Connection) -> None:
         if self._schema_ready:
             return
@@ -101,11 +94,11 @@ class SqliteEntryStorage:
                 ).fetchone()
         if row is None:
             return None
-        return self._from_dict(_payload_dict(row["payload"]))
+        return self._from_dict(decode_payload(row["payload"]))
 
     def set(self, entry: E) -> None:
         payload = json.dumps(entry.to_dict(), default=str)
-        effect_id = self._effect_id_for_entry(entry)
+        effect_id = effect_id_for_entry(entry)
         with self._lock:
             with self._connect() as conn:
                 self._ensure_schema(conn)
@@ -132,7 +125,7 @@ class SqliteEntryStorage:
         lease_ttl: float = 3600.0,
     ) -> tuple[ClaimOutcome, E | None]:
         now = time.time()
-        effect_id = self._effect_id_for_entry(entry)
+        effect_id = effect_id_for_entry(entry)
         fresh_payload = json.dumps(
             with_lease(entry, now=now, lease_ttl=lease_ttl).to_dict(), default=str
         )
@@ -182,7 +175,7 @@ class SqliteEntryStorage:
                             return "in_flight", None
 
                     active_request_id = str(row["request_id"])
-                    existing = self._from_dict(_payload_dict(row["payload"]))
+                    existing = self._from_dict(decode_payload(row["payload"]))
                     outcome = claim_inflight_outcome(existing, now=now)
                     if outcome == "completed":
                         conn.commit()
@@ -259,7 +252,7 @@ class SqliteEntryStorage:
             with self._connect() as conn:
                 self._ensure_schema(conn)
                 rows = conn.execute(f"SELECT payload FROM {self._table}").fetchall()  # nosec B608
-        return [self._from_dict(_payload_dict(row["payload"])) for row in rows]
+        return [self._from_dict(decode_payload(row["payload"])) for row in rows]
 
     def delete_entries(self, request_ids: list[str]) -> int:
         if not request_ids:
@@ -291,8 +284,8 @@ class SqliteEntryStorage:
         candidates: list[tuple[float, str]] = []
         for row in rows:
             request_id = str(row["request_id"])
-            payload = _payload_dict(row["payload"])
-            if self._effect_id_from_row(request_id, payload) == effect_id:
+            payload = decode_payload(row["payload"])
+            if effect_id_from_payload(payload, request_id) == effect_id:
                 started = payload.get("started_at")
                 try:
                     started_at = float(started) if started is not None else 0.0

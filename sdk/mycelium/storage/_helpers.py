@@ -1,7 +1,8 @@
-"""Shared helpers for durable ledger storage backends."""
+"""Shared helpers for durable storage backends."""
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from typing import Any, Literal, TypeVar
@@ -9,6 +10,20 @@ from typing import Any, Literal, TypeVar
 ClaimOutcome = Literal["claimed", "completed", "in_flight"]
 
 E = TypeVar("E")
+
+
+def decode_payload(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return dict(raw)
+    return dict(json.loads(raw))
+
+
+def effect_id_for_entry(entry: Any) -> str:
+    return str(getattr(entry, "effect_id", None) or entry.request_id)
+
+
+def effect_id_from_payload(payload: dict[str, Any], request_id: str) -> str:
+    return str(payload.get("effect_id") or request_id)
 
 
 def entry_fence(entry: Any) -> int | None:

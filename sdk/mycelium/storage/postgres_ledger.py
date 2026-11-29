@@ -13,6 +13,8 @@ from typing import Any, TypeVar
 from mycelium.storage._helpers import (
     ClaimOutcome,
     claim_inflight_outcome,
+    decode_payload,
+    effect_id_for_entry,
     redact_secrets,
     with_lease,
 )
@@ -41,12 +43,6 @@ def _require_psycopg() -> Any:
             "Install with: pip install 'mycelium-runtime[postgres]'"
         ) from exc
     return psycopg, sql
-
-
-def _payload_dict(raw: Any) -> dict[str, Any]:
-    if isinstance(raw, dict):
-        return dict(raw)
-    return dict(json.loads(raw))
 
 
 class PostgresEntryStorage:
@@ -135,10 +131,6 @@ class PostgresEntryStorage:
     def _index_id(self, suffix: str) -> Any:
         return self._sql.Identifier(f"{self._table}_{suffix}")
 
-    @staticmethod
-    def _effect_id_for_entry(entry: Any) -> str:
-        return str(getattr(entry, "effect_id", None) or entry.request_id)
-
     def _ensure_schema(self) -> None:
         if self._schema_ready:
             return
@@ -181,12 +173,12 @@ class PostgresEntryStorage:
             row = conn.execute(query, (request_id,)).fetchone()
         if row is None:
             return None
-        return self._from_dict(_payload_dict(row[0]))
+        return self._from_dict(decode_payload(row[0]))
 
     def set(self, entry: E) -> None:
         self._ensure_schema()
         payload = json.loads(json.dumps(entry.to_dict(), default=str))
-        effect_id = self._effect_id_for_entry(entry)
+        effect_id = effect_id_for_entry(entry)
         lookup_query = self._sql.SQL(
             "SELECT request_id FROM {} "
             "WHERE COALESCE(payload->>'effect_id', request_id) = %s "
@@ -211,7 +203,7 @@ class PostgresEntryStorage:
     ) -> tuple[ClaimOutcome, E | None]:
         self._ensure_schema()
         now = time.time()
-        effect_id = self._effect_id_for_entry(entry)
+        effect_id = effect_id_for_entry(entry)
         fresh = with_lease(entry, now=now, lease_ttl=lease_ttl)
         payload = json.loads(json.dumps(fresh.to_dict(), default=str))
         insert_query = self._sql.SQL(
@@ -256,7 +248,7 @@ class PostgresEntryStorage:
                         return "in_flight", None
 
                 active_request_id = str(row[0])
-                existing = self._from_dict(_payload_dict(row[1]))
+                existing = self._from_dict(decode_payload(row[1]))
                 outcome = claim_inflight_outcome(existing, now=now)
                 if outcome == "completed":
                     return "completed", existing
@@ -340,7 +332,7 @@ class PostgresEntryStorage:
         query = self._sql.SQL("SELECT payload FROM {}").format(self._table_id())
         with self._connection() as conn:
             rows = conn.execute(query).fetchall()
-        return [self._from_dict(_payload_dict(row[0])) for row in rows]
+        return [self._from_dict(decode_payload(row[0])) for row in rows]
 
     def list_page(
         self,
@@ -405,7 +397,7 @@ class PostgresEntryStorage:
         params.append(limit + 1)
         with self._connection() as conn:
             rows = conn.execute(query, tuple(params)).fetchall()
-        entries = [self._from_dict(_payload_dict(row[0])) for row in rows[:limit]]
+        entries = [self._from_dict(decode_payload(row[0])) for row in rows[:limit]]
         next_cursor = None
         if len(rows) > limit and entries:
             last = entries[-1]
