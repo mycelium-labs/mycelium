@@ -41,6 +41,7 @@ from mycelium.transition import (
 if TYPE_CHECKING:
     from mycelium.action_ledger import ActionLedger
     from mycelium.audit_receipt import AuditReceiptEmitter
+    from mycelium.composite import CompositeInvocation, _PreparedChild
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -521,6 +522,64 @@ def _prepare_tool_call(
     )
 
 
+def _complete_tool_call(
+    result: Any,
+    *,
+    active: _ActiveTransition,
+    tool_name: str,
+    audit_emitter: AuditReceiptEmitter | None,
+    authorized_reexec: bool,
+    composite: CompositeInvocation | None,
+    composite_child: _PreparedChild | None,
+) -> None:
+    ledger = active.ledger
+    request_id = active.request_id
+    owner = active.owner
+    fence = active.fence
+    transition_binding = active.binding
+    side_effect_class = (
+        transition_binding.side_effect_class if transition_binding is not None else None
+    )
+    try:
+        ledger.complete(request_id, result, _expected_owner=owner, _expected_fence=fence)
+        complete_ok = True
+    except LedgerOutcomeAlreadySetError:
+        _emit_fence_rejection(
+            ledger,
+            request_id,
+            tool=tool_name,
+            error_class="LedgerOutcomeAlreadySetError",
+        )
+        _logger.warning(
+            "outcome already set for %s while completing "
+            "(transition resolved elsewhere after tool started) — "
+            "tool result discarded",
+            request_id,
+        )
+        complete_ok = False
+    _emit_tool_receipt(
+        audit_emitter,
+        ledger,
+        request_id,
+        expected_owner=owner,
+        expected_fence=fence,
+    )
+    if complete_ok and composite is not None and composite_child is not None:
+        composite.resolve_child(composite_child.step_id)
+    ledger._emit_outcome(
+        request_id=request_id,
+        tool=tool_name,
+        event="body_complete" if complete_ok else "body_fail",
+        side_effect_class=side_effect_class,
+        authorized_reexec=authorized_reexec,
+        owner=owner,
+        error_class=None if complete_ok else "LedgerOutcomeAlreadySetError",
+        policy_version=(
+            transition_binding.policy_version if transition_binding is not None else None
+        ),
+    )
+
+
 def _identity_lookup_kwargs(
     func: Callable[..., Any],
     args: tuple[Any, ...],
@@ -774,43 +833,14 @@ def _run_ledgered(
     finally:
         _active_transition_var.reset(token)
 
-    try:
-        ledger.complete(request_id, result, _expected_owner=owner, _expected_fence=fence)
-        complete_ok = True
-    except LedgerOutcomeAlreadySetError:
-        _emit_fence_rejection(
-            ledger,
-            request_id,
-            tool=tool_name,
-            error_class="LedgerOutcomeAlreadySetError",
-        )
-        _logger.warning(
-            "outcome already set for %s while completing "
-            "(transition resolved elsewhere after tool started) — "
-            "tool result discarded",
-            request_id,
-        )
-        complete_ok = False
-    _emit_tool_receipt(
-        audit_emitter,
-        ledger,
-        request_id,
-        expected_owner=owner,
-        expected_fence=fence,
-    )
-    if complete_ok and composite is not None and composite_child is not None:
-        composite.resolve_child(composite_child.step_id)
-    ledger._emit_outcome(
-        request_id=request_id,
-        tool=tool_name,
-        event="body_complete" if complete_ok else "body_fail",
-        side_effect_class=side_effect_class,
+    _complete_tool_call(
+        result,
+        active=active,
+        tool_name=tool_name,
+        audit_emitter=audit_emitter,
         authorized_reexec=authorized_reexec,
-        owner=owner,
-        error_class=None if complete_ok else "LedgerOutcomeAlreadySetError",
-        policy_version=(
-            transition_binding.policy_version if transition_binding is not None else None
-        ),
+        composite=composite,
+        composite_child=composite_child,
     )
     return result
 
@@ -1050,42 +1080,13 @@ async def _run_ledgered_async(
     finally:
         _active_transition_var.reset(token)
 
-    try:
-        ledger.complete(request_id, result, _expected_owner=owner, _expected_fence=fence)
-        complete_ok = True
-    except LedgerOutcomeAlreadySetError:
-        _emit_fence_rejection(
-            ledger,
-            request_id,
-            tool=tool_name,
-            error_class="LedgerOutcomeAlreadySetError",
-        )
-        _logger.warning(
-            "outcome already set for %s while completing "
-            "(transition resolved elsewhere after tool started) — "
-            "tool result discarded",
-            request_id,
-        )
-        complete_ok = False
-    _emit_tool_receipt(
-        audit_emitter,
-        ledger,
-        request_id,
-        expected_owner=owner,
-        expected_fence=fence,
-    )
-    if complete_ok and composite is not None and composite_child is not None:
-        composite.resolve_child(composite_child.step_id)
-    ledger._emit_outcome(
-        request_id=request_id,
-        tool=tool_name,
-        event="body_complete" if complete_ok else "body_fail",
-        side_effect_class=side_effect_class,
+    _complete_tool_call(
+        result,
+        active=active,
+        tool_name=tool_name,
+        audit_emitter=audit_emitter,
         authorized_reexec=authorized_reexec,
-        owner=owner,
-        error_class=None if complete_ok else "LedgerOutcomeAlreadySetError",
-        policy_version=(
-            transition_binding.policy_version if transition_binding is not None else None
-        ),
+        composite=composite,
+        composite_child=composite_child,
     )
     return result
