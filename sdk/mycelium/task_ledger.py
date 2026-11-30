@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
+from mycelium.ledger_identity import _evidence_error
 from mycelium.storage.json_file import LockedJsonDictFile
 
 if TYPE_CHECKING:
@@ -305,20 +306,6 @@ def _evidence_args(args: Any, kwargs: Any) -> tuple[list[Any], dict[str, Any]]:
         allow_fields=policy.allow_fields,
     )
     return list(safe["args"]), dict(safe["kwargs"])
-
-
-def _evidence_error(error: BaseException) -> str:
-    from mycelium.secret_protection import (
-        get_active_secret_policy,
-        sanitize_exception,
-        sanitize_text,
-    )
-
-    policy = get_active_secret_policy()
-    if policy is None or not policy.enabled:
-        return f"{type(error).__name__}: {error}"
-    safe = sanitize_exception(error)
-    return sanitize_text(f"{type(safe).__name__}: {safe}")
 
 
 def _bind_args(args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:

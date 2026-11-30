@@ -43,9 +43,7 @@ def _distributed_ready(cfg: MyceliumConfig, checks: list[DoctorCheck]) -> bool:
     topology = (cfg.deployment or {}).get("topology")
     if topology != "multi_node":
         return False
-    if any(c.status == DoctorStatus.FAIL for c in checks):
-        return False
-    return True
+    return not any(c.status == DoctorStatus.FAIL for c in checks)
 
 
 def _production_ready(cfg: MyceliumConfig, checks: list[DoctorCheck]) -> bool:

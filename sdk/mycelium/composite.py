@@ -526,15 +526,9 @@ def _require_builtin_range(func: Callable[..., Any]) -> None:
 
 
 def _direct_call(statement: ast.stmt) -> ast.Call | None:
-    expression: ast.expr | None
-    if isinstance(statement, ast.Expr):
+    expression: ast.expr | None = None
+    if isinstance(statement, (ast.Expr, ast.Assign, ast.AnnAssign, ast.Return)):
         expression = statement.value
-    elif isinstance(statement, (ast.Assign, ast.AnnAssign)):
-        expression = statement.value
-    elif isinstance(statement, ast.Return):
-        expression = statement.value
-    else:
-        expression = None
     if expression is None:
         return None
     if isinstance(expression, ast.Await):

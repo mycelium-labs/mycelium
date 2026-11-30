@@ -696,11 +696,9 @@ class LedgerRecoveryMixin:
                 stacklevel=2,
             )
             return True
-        if capability == ToolCapability.BLIND:
-            return True
         # QUERYABLE with a provider idempotency key needs no reconciler: the
         # same-key retry gate already validated the dedupe window.
-        return False
+        return capability == ToolCapability.BLIND
 
     def _attempt_reconcile(
         self,

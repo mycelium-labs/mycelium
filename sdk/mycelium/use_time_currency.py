@@ -19,7 +19,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, NoReturn, ParamSpec, TypeVar
 
 from mycelium.authority_window import (
     PHASE_AUTHORIZE,
@@ -693,7 +693,7 @@ def _raise_currency(
     run_id: str | None = None,
     tenant: str | None = None,
     account: str | None = None,
-) -> None:
+) -> NoReturn:
     decision = UseTimeValidation(
         decision=DECISION_DENIED,
         reason=reason,
@@ -768,7 +768,6 @@ def _invoke_validator_sync(
             max_age_seconds=fact.max_age_seconds,
             provider_precondition=fact.provider_precondition,
         )
-        raise AssertionError("unreachable")  # pragma: no cover
     try:
         result = fn(
             fact=fact,
@@ -796,7 +795,6 @@ def _invoke_validator_sync(
             max_age_seconds=fact.max_age_seconds,
             provider_precondition=fact.provider_precondition,
         )
-        raise AssertionError("unreachable")  # pragma: no cover
     if inspect.isawaitable(result):
         # Async validator must not silently fall back on the sync path.
         _raise_currency(
@@ -860,7 +858,6 @@ async def _invoke_validator_async(
             max_age_seconds=fact.max_age_seconds,
             provider_precondition=fact.provider_precondition,
         )
-        raise AssertionError("unreachable")  # pragma: no cover
     timeout = _validator_timeouts.get(name)
     try:
         if inspect.iscoroutinefunction(fn):
@@ -906,7 +903,6 @@ async def _invoke_validator_async(
             max_age_seconds=fact.max_age_seconds,
             provider_precondition=fact.provider_precondition,
         )
-        raise AssertionError("unreachable")  # pragma: no cover
     except UseTimeCurrencyError:
         raise
     except Exception:
@@ -926,7 +922,6 @@ async def _invoke_validator_async(
             max_age_seconds=fact.max_age_seconds,
             provider_precondition=fact.provider_precondition,
         )
-        raise AssertionError("unreachable")  # pragma: no cover
     if not isinstance(result, ValidatorResult):
         _raise_currency(
             tool=fact.tool,

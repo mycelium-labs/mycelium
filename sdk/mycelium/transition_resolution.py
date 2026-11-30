@@ -93,9 +93,7 @@ def transition_needs_repair(existing: _ExistingTransition) -> bool:
     status = _raw_status(existing)
     if status == "completed" and stored != TerminalOutcome.COMPLETED:
         return True
-    if status == "failed" and stored == TerminalOutcome.IN_FLIGHT:
-        return True
-    return False
+    return status == "failed" and stored == TerminalOutcome.IN_FLIGHT
 
 
 def repair_transition_fields(

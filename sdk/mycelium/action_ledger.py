@@ -318,10 +318,6 @@ class ActionLedger(LedgerRecoveryMixin):
         with _storage_errors("resolve_request_id"):
             return self._storage.resolve_request_id(effect_id)
 
-    def _get_entry_by_effect_id(self, effect_id: str) -> LedgerEntry | None:
-        with _storage_errors("get_by_effect_id"):
-            return self._storage.get_by_effect_id(effect_id)
-
     def _enforce_args_drift(
         self,
         tool: str,

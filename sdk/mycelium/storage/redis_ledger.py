@@ -158,12 +158,6 @@ class RedisEntryStorage:
             return 0
         return int(json.loads(raw).get("fence") or 0)
 
-    def _read_tombstone(self, request_id: str) -> E | None:
-        raw = self._client.get(self._tombstone_key(request_id))
-        if raw is None:
-            return None
-        return self._from_dict(json.loads(raw))
-
     def _ghost_from_tombstone(self, entry: E, *, now: float) -> E:
         """Rebuild a durable ghost after TTL eviction.
 

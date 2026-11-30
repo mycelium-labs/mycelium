@@ -58,15 +58,12 @@ class GmailReconciler:
         if canonical is None:
             return ReconcileResult.unknown()
 
-        try:
-            result = (
-                self._service.users()
-                .messages()
-                .list(userId="me", q=f"in:sent rfc822msgid:{canonical}")
-                .execute()
-            )
-        except Exception:
-            raise
+        result = (
+            self._service.users()
+            .messages()
+            .list(userId="me", q=f"in:sent rfc822msgid:{canonical}")
+            .execute()
+        )
 
         messages = result.get("messages", [])
         if len(messages) == 1:

@@ -169,12 +169,11 @@ def _canonical_json(payload: dict[str, Any]) -> str:
 
 
 def sign_payload(payload: dict[str, Any], signing_key: str) -> str:
-    digest = hmac.new(
+    return hmac.new(
         signing_key.encode("utf-8"),
         _canonical_json(payload).encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
-    return digest
 
 
 def verify_receipt(receipt: AuditReceiptRecord, signing_key: str) -> bool:

@@ -271,7 +271,7 @@ class _StateFlushContext(AbstractContextManager[_FlushRun]):
         finally:
             if self._session is not None:
                 self._session.__exit__(exc_type, exc, None)
-            if hasattr(self, "_token") and self._token is not None:
+            if self._token is not None:
                 _active_flush_run.reset(self._token)
         return False
 

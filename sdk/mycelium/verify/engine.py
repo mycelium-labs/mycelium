@@ -152,9 +152,7 @@ def _doctor_blocking(doctor: dict[str, Any] | None) -> bool:
         return True
     if doctor.get("overall_status") == DoctorStatus.FAIL.value:
         return True
-    if int(doctor.get("failure_count") or 0) > 0:
-        return True
-    return False
+    return int(doctor.get("failure_count") or 0) > 0
 
 
 def exit_code_for_verify(

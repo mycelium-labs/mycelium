@@ -253,9 +253,7 @@ def _is_dynamic(value: str) -> bool:
         return False
     if any(marker in stripped for marker in _DYNAMIC_MARKERS):
         return True
-    if stripped in {"*", "?", "..."}:
-        return True
-    return False
+    return stripped in {"*", "?", "..."}
 
 
 def _fully_unquote(value: str, *, rounds: int = 4) -> str:

@@ -180,12 +180,11 @@ def redact_secrets(text: str) -> str:
         redacted,
     )
     # password=... / passwd=... query or keyword forms
-    redacted = re.sub(
+    return re.sub(
         r"(?i)\b(password|passwd|pwd)\s*=\s*([^\s\"']+)",
         r"\1=***",
         redacted,
     )
-    return redacted
 
 
 def resolve_storage_url(

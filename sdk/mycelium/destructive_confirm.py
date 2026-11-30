@@ -348,7 +348,7 @@ def _optional_str(value: Any) -> str | None:
     if value is None:
         return None
     text = str(value)
-    return text if text else None
+    return text or None
 
 
 def _now() -> float:
@@ -513,9 +513,9 @@ def canonicalize_object_id(
     if any(dot in value for dot in _HOMOGLYPH_DOTS):
         raise DestructiveCanonicalizeError("object id uses an ambiguous Unicode dot")
     folded = value.casefold()
-    if any(folded.startswith(prefix) for prefix in _SCHEME_PREFIXES):
+    if folded.startswith(_SCHEME_PREFIXES):
         raise DestructiveCanonicalizeError("object id looks like a URL or data URI")
-    if value.startswith("/") or value.startswith("\\"):
+    if value.startswith("/"):
         raise DestructiveCanonicalizeError("object id looks like an absolute path")
     if any(marker in value for marker in _DYNAMIC_MARKERS):
         raise DestructiveCanonicalizeError("object id is dynamic")
@@ -617,8 +617,7 @@ class InMemoryDestructiveGrantStore:
     def try_consume(self, grant_id: str, request_id: str, now: float) -> ConsumeResult:
         with self._lock:
             rec = self._records.get(grant_id)
-            result = _consume_record(rec, request_id, now)
-            return result
+            return _consume_record(rec, request_id, now)
 
 
 class FileDestructiveGrantStore:
@@ -643,8 +642,7 @@ class FileDestructiveGrantStore:
     def try_consume(self, grant_id: str, request_id: str, now: float) -> ConsumeResult:
         def mutate(data: dict[str, dict[str, Any]]) -> ConsumeResult:
             rec = data.get(grant_id)
-            result = _consume_record(rec, request_id, now)
-            return result
+            return _consume_record(rec, request_id, now)
 
         return self._file.read_modify_write(mutate)
 

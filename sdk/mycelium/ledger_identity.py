@@ -88,15 +88,10 @@ def _evidence_value(value: Any) -> Any:
     policy = get_active_secret_policy()
     if policy is not None and policy.enabled:
         result = sanitize_for_evidence(result)
-    if get_active_entity_policy() is not None:
-        if isinstance(result, dict):
-            _args, scrubbed = sanitize_entity_evidence((), result)
-            del _args
-            result = scrubbed
+    if get_active_entity_policy() is not None and isinstance(result, dict):
+        _, result = sanitize_entity_evidence((), result)
     if get_active_destructive_policy() is not None and isinstance(result, dict):
-        _args, scrubbed = sanitize_destructive_evidence((), result)
-        del _args
-        return scrubbed
+        _, result = sanitize_destructive_evidence((), result)
     return result
 
 

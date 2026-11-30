@@ -2061,7 +2061,7 @@ def check_authority_window(ctx: DoctorContext) -> Iterable[DoctorCheck]:
     yield _check(
         id="authority_window.adapters",
         category="Authority-window",
-        status=DoctorStatus.PASS if not adapters else DoctorStatus.PASS,
+        status=DoctorStatus.PASS,
         summary=(
             "Custom authority use adapters are registered in this process"
             if adapters

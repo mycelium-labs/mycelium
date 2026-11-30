@@ -112,7 +112,7 @@ def parse_run_identity(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
     stripped = value.strip()
-    return stripped if stripped else None
+    return stripped or None
 
 
 def resolve_run_id(*, kwargs: dict[str, Any] | None = None) -> str | None:
