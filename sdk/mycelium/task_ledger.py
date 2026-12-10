@@ -256,9 +256,9 @@ class TaskLedger:
             return f"{task}:{kwargs['run_id']}"
         if self._id_from:
             key_parts = []
-            for field in self._id_from:
-                if field in kwargs:
-                    key_parts.append(f"{field}={kwargs[field]}")
+            for field_name in self._id_from:
+                if field_name in kwargs:
+                    key_parts.append(f"{field_name}={kwargs[field_name]}")
             if key_parts:
                 return f"{task}:" + ":".join(key_parts)
 
