@@ -9,19 +9,18 @@ Not AF-010 yet — ship as ``budget:`` / ``@budget_guard``.
 
 from __future__ import annotations
 
-import functools
-import inspect
 import json
 import math
 import re
 import threading
 import time
 import warnings
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, TypeVar
 
+from mycelium._guard_decorators import make_guard_decorators
 from mycelium.action_ledger import (
     LedgerAlreadyResolvedError,
     LedgerHardBlockError,
@@ -37,8 +36,6 @@ from mycelium.loop_guard import (
 )
 from mycelium.storage.json_file import LockedJsonDictFile
 
-P = ParamSpec("P")
-R = TypeVar("R")
 T = TypeVar("T")
 
 KIND_LLM = "llm"
@@ -1215,63 +1212,19 @@ class BudgetGuard:
         return None
 
 
-def _mark_budget_guarded(func: Callable[..., Any]) -> None:
-    func._mycelium_budget_guarded = True  # type: ignore[attr-defined]
+def _budget_check(
+    guard: BudgetGuard, name: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> None:
+    del args
+    guard.check(KIND_TOOL, kwargs=dict(kwargs), tool=name)
 
 
-def budget_guard(
-    guard: BudgetGuard,
-    *,
-    tool_name: str | None = None,
-) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
-    """Async decorator: ``BudgetGuard.check(kind='tool')`` before the body."""
-
-    def decorator(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
-        name = tool_name or func.__name__
-
-        @functools.wraps(func)
-        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            guard.check(KIND_TOOL, kwargs=dict(kwargs), tool=name)
-            return await func(*args, **kwargs)
-
-        _mark_budget_guarded(wrapper)
-        return wrapper
-
-    return decorator
-
-
-def budget_guard_sync(
-    guard: BudgetGuard,
-    *,
-    tool_name: str | None = None,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Sync decorator: ``BudgetGuard.check(kind='tool')`` before the body."""
-
-    def decorator(func: Callable[P, R]) -> Callable[P, R]:
-        name = tool_name or func.__name__
-
-        @functools.wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            guard.check(KIND_TOOL, kwargs=dict(kwargs), tool=name)
-            return func(*args, **kwargs)
-
-        _mark_budget_guarded(wrapper)
-        return wrapper
-
-    return decorator
-
-
-def apply_budget_guard(
-    func: Callable[..., Any],
-    guard: BudgetGuard,
-    *,
-    tool_name: str | None = None,
-) -> Callable[..., Any]:
-    """Apply sync or async budget_guard wrapper based on ``func``."""
-    name = tool_name or getattr(func, "__name__", "tool")
-    if inspect.iscoroutinefunction(func):
-        return budget_guard(guard, tool_name=name)(func)
-    return budget_guard_sync(guard, tool_name=name)(func)
+budget_guard, budget_guard_sync, apply_budget_guard = make_guard_decorators(
+    "_mycelium_budget_guarded", _budget_check
+)
+budget_guard.__doc__ = "Async decorator: ``BudgetGuard.check(kind='tool')`` before the body."
+budget_guard_sync.__doc__ = "Sync decorator: ``BudgetGuard.check(kind='tool')`` before the body."
+apply_budget_guard.__doc__ = "Apply sync or async budget_guard wrapper based on ``func``."
 
 
 __all__ = [

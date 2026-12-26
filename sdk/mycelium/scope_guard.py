@@ -7,16 +7,15 @@ Entity/path/output stay on ``@bounded`` — this module is allowlist-only.
 
 from __future__ import annotations
 
-import functools
-import inspect
 import threading
 import time
 import warnings
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, TypeVar
 
+from mycelium._guard_decorators import make_guard_decorators
 from mycelium.action_ledger import LedgerHardBlockError
 from mycelium.loop_guard import (
     MISSING_RUN_ID_POLICIES,
@@ -28,8 +27,6 @@ from mycelium.storage.atomic_state import AtomicStateBackend, NamespacedAtomicSt
 from mycelium.storage.json_file import LockedJsonDictFile
 from mycelium.tool_boundary import ToolBoundaryError
 
-P = ParamSpec("P")
-R = TypeVar("R")
 T = TypeVar("T")
 
 ON_VIOLATION_SOFT = "soft"
@@ -384,63 +381,18 @@ class ScopeGuard:
             )
 
 
-def _mark_scope_guarded(func: Callable[..., Any]) -> None:
-    func._mycelium_scope_guarded = True  # type: ignore[attr-defined]
+def _scope_check(
+    guard: ScopeGuard, name: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> None:
+    guard.check(name, args, dict(kwargs))
 
 
-def scope_guard(
-    guard: ScopeGuard,
-    *,
-    tool_name: str | None = None,
-) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
-    """Async decorator: run ScopeGuard.check before the tool body."""
-
-    def decorator(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
-        name = tool_name or func.__name__
-
-        @functools.wraps(func)
-        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            guard.check(name, args, dict(kwargs))
-            return await func(*args, **kwargs)
-
-        _mark_scope_guarded(wrapper)
-        return wrapper
-
-    return decorator
-
-
-def scope_guard_sync(
-    guard: ScopeGuard,
-    *,
-    tool_name: str | None = None,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Sync decorator: run ScopeGuard.check before the tool body."""
-
-    def decorator(func: Callable[P, R]) -> Callable[P, R]:
-        name = tool_name or func.__name__
-
-        @functools.wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            guard.check(name, args, dict(kwargs))
-            return func(*args, **kwargs)
-
-        _mark_scope_guarded(wrapper)
-        return wrapper
-
-    return decorator
-
-
-def apply_scope_guard(
-    func: Callable[..., Any],
-    guard: ScopeGuard,
-    *,
-    tool_name: str | None = None,
-) -> Callable[..., Any]:
-    """Apply sync or async scope_guard wrapper based on ``func``."""
-    name = tool_name or getattr(func, "__name__", "tool")
-    if inspect.iscoroutinefunction(func):
-        return scope_guard(guard, tool_name=name)(func)
-    return scope_guard_sync(guard, tool_name=name)(func)
+scope_guard, scope_guard_sync, apply_scope_guard = make_guard_decorators(
+    "_mycelium_scope_guarded", _scope_check
+)
+scope_guard.__doc__ = "Async decorator: run ScopeGuard.check before the tool body."
+scope_guard_sync.__doc__ = "Sync decorator: run ScopeGuard.check before the tool body."
+apply_scope_guard.__doc__ = "Apply sync or async scope_guard wrapper based on ``func``."
 
 
 __all__ = [
