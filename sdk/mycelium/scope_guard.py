@@ -388,11 +388,12 @@ def _scope_check(
 
 
 scope_guard, scope_guard_sync, apply_scope_guard = make_guard_decorators(
-    "_mycelium_scope_guarded", _scope_check
+    "_mycelium_scope_guarded",
+    _scope_check,
+    async_doc="Async decorator: run ScopeGuard.check before the tool body.",
+    sync_doc="Sync decorator: run ScopeGuard.check before the tool body.",
+    apply_doc="Apply sync or async scope_guard wrapper based on ``func``.",
 )
-scope_guard.__doc__ = "Async decorator: run ScopeGuard.check before the tool body."
-scope_guard_sync.__doc__ = "Sync decorator: run ScopeGuard.check before the tool body."
-apply_scope_guard.__doc__ = "Apply sync or async scope_guard wrapper based on ``func``."
 
 
 __all__ = [

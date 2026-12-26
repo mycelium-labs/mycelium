@@ -10,12 +10,10 @@ redispatch with a *new* ``tool_call_id`` is blocked before any claim.
 
 from __future__ import annotations
 
-import functools
-import inspect
 import warnings
-from collections.abc import Awaitable, Callable
-from typing import Any, ParamSpec, Protocol, TypeVar
+from typing import Any, Protocol
 
+from mycelium._guard_decorators import make_guard_decorators
 from mycelium.action_ledger import LedgerHardBlockError
 from mycelium.outcome_emit import (
     EVENT_RESOLUTION,
@@ -28,9 +26,6 @@ from mycelium.transition import (
     SideEffectClass,
     get_active_execution_scope,
 )
-
-P = ParamSpec("P")
-R = TypeVar("R")
 
 ON_MISMATCH_SOFT = "soft"
 ON_MISMATCH_HARD = "hard"
@@ -310,84 +305,23 @@ class StateAuthority:
             pass
 
 
-def _mark_state_authority(func: Callable[..., Any]) -> None:
-    func._mycelium_state_authority = True  # type: ignore[attr-defined]
-
-
-def state_authority(
+def _state_authority_check(
     authority: StateAuthority,
-    *,
-    tool_name: str | None = None,
+    name: str,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
     side_effect_class: SideEffectClass | None = None,
-) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
-    """Async decorator: run StateAuthority.check before the tool body."""
-
-    def decorator(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
-        name = tool_name or func.__name__
-
-        @functools.wraps(func)
-        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            authority.check(
-                name,
-                args,
-                dict(kwargs),
-                side_effect_class=side_effect_class,
-            )
-            return await func(*args, **kwargs)
-
-        _mark_state_authority(wrapper)
-        return wrapper
-
-    return decorator
+) -> None:
+    authority.check(name, args, dict(kwargs), side_effect_class=side_effect_class)
 
 
-def state_authority_sync(
-    authority: StateAuthority,
-    *,
-    tool_name: str | None = None,
-    side_effect_class: SideEffectClass | None = None,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Sync decorator: run StateAuthority.check before the tool body."""
-
-    def decorator(func: Callable[P, R]) -> Callable[P, R]:
-        name = tool_name or func.__name__
-
-        @functools.wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            authority.check(
-                name,
-                args,
-                dict(kwargs),
-                side_effect_class=side_effect_class,
-            )
-            return func(*args, **kwargs)
-
-        _mark_state_authority(wrapper)
-        return wrapper
-
-    return decorator
-
-
-def apply_state_authority(
-    func: Callable[..., Any],
-    authority: StateAuthority,
-    *,
-    tool_name: str | None = None,
-    side_effect_class: SideEffectClass | None = None,
-) -> Callable[..., Any]:
-    """Apply sync or async state_authority wrapper based on ``func``."""
-    name = tool_name or getattr(func, "__name__", "tool")
-    if inspect.iscoroutinefunction(func):
-        return state_authority(
-            authority,
-            tool_name=name,
-            side_effect_class=side_effect_class,
-        )(func)
-    return state_authority_sync(
-        authority,
-        tool_name=name,
-        side_effect_class=side_effect_class,
-    )(func)
+state_authority, state_authority_sync, apply_state_authority = make_guard_decorators(
+    "_mycelium_state_authority",
+    _state_authority_check,
+    async_doc="Async decorator: run StateAuthority.check before the tool body.",
+    sync_doc="Sync decorator: run StateAuthority.check before the tool body.",
+    apply_doc="Apply sync or async state_authority wrapper based on ``func``.",
+)
 
 
 __all__ = [

@@ -1215,16 +1215,16 @@ class BudgetGuard:
 def _budget_check(
     guard: BudgetGuard, name: str, args: tuple[Any, ...], kwargs: dict[str, Any]
 ) -> None:
-    del args
     guard.check(KIND_TOOL, kwargs=dict(kwargs), tool=name)
 
 
 budget_guard, budget_guard_sync, apply_budget_guard = make_guard_decorators(
-    "_mycelium_budget_guarded", _budget_check
+    "_mycelium_budget_guarded",
+    _budget_check,
+    async_doc="Async decorator: ``BudgetGuard.check(kind='tool')`` before the body.",
+    sync_doc="Sync decorator: ``BudgetGuard.check(kind='tool')`` before the body.",
+    apply_doc="Apply sync or async budget_guard wrapper based on ``func``.",
 )
-budget_guard.__doc__ = "Async decorator: ``BudgetGuard.check(kind='tool')`` before the body."
-budget_guard_sync.__doc__ = "Sync decorator: ``BudgetGuard.check(kind='tool')`` before the body."
-apply_budget_guard.__doc__ = "Apply sync or async budget_guard wrapper based on ``func``."
 
 
 __all__ = [

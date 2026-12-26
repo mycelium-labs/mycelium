@@ -20,14 +20,20 @@ CheckCall = Callable[..., None]
 
 
 def make_guard_decorators(
-    marker_attr: str, check_call: CheckCall
+    marker_attr: str,
+    check_call: CheckCall,
+    *,
+    async_doc: str = "",
+    sync_doc: str = "",
+    apply_doc: str = "",
 ) -> tuple[Callable[..., Any], Callable[..., Any], Callable[..., Any]]:
     """Return ``(guard_async, guard_sync, apply_guard)`` for one guard kind.
 
     ``check_call(guard, name, args, kwargs, **decorator_kwargs)`` runs before
     the wrapped function on every call; ``decorator_kwargs`` are whatever
     extra keyword arguments the decorator itself was given (e.g. loop_guard's
-    ``side_effect_class``).
+    ``side_effect_class``). ``*_doc`` become each returned function's
+    ``__doc__``, since the generic closures below have none of their own.
     """
 
     def _mark(func: Callable[..., Any]) -> None:
@@ -77,4 +83,7 @@ def make_guard_decorators(
             return guard_async(guard, tool_name=name, **decorator_kwargs)(func)
         return guard_sync(guard, tool_name=name, **decorator_kwargs)(func)
 
+    guard_async.__doc__ = async_doc
+    guard_sync.__doc__ = sync_doc
+    apply_guard.__doc__ = apply_doc
     return guard_async, guard_sync, apply_guard

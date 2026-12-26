@@ -718,11 +718,12 @@ def _loop_check(
 
 
 loop_guard, loop_guard_sync, apply_loop_guard = make_guard_decorators(
-    "_mycelium_loop_guarded", _loop_check
+    "_mycelium_loop_guarded",
+    _loop_check,
+    async_doc="Async decorator: run LoopGuard.check before the tool body.",
+    sync_doc="Sync decorator: run LoopGuard.check before the tool body.",
+    apply_doc="Apply sync or async loop_guard wrapper based on ``func``.",
 )
-loop_guard.__doc__ = "Async decorator: run LoopGuard.check before the tool body."
-loop_guard_sync.__doc__ = "Sync decorator: run LoopGuard.check before the tool body."
-apply_loop_guard.__doc__ = "Apply sync or async loop_guard wrapper based on ``func``."
 
 
 __all__ = [
