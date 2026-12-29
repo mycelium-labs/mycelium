@@ -7,17 +7,16 @@ and soft-blocks (``ToolBoundaryError``) then hard-blocks the whole run
 
 from __future__ import annotations
 
-import functools
 import hashlib
-import inspect
 import threading
 import time
 import warnings
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, TypeVar
 
+from mycelium._guard_decorators import make_guard_decorators
 from mycelium.action_ledger import (
     LedgerAlreadyResolvedError,
     LedgerHardBlockError,
@@ -41,8 +40,6 @@ from mycelium.transition import (
     get_active_execution_scope,
 )
 
-P = ParamSpec("P")
-R = TypeVar("R")
 T = TypeVar("T")
 
 UNCLASSIFIED_POLICY_WARN = "warn"
@@ -703,91 +700,30 @@ class LoopGuard:
             pass
 
 
-def _mark_loop_guarded(func: Callable[..., Any]) -> None:
-    func._mycelium_loop_guarded = True  # type: ignore[attr-defined]
-
-
-def loop_guard(
+def _loop_check(
     guard: LoopGuard,
-    *,
-    tool_name: str | None = None,
+    name: str,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
     side_effect_class: SideEffectClass | None = None,
     consecutive_soft: int | None = None,
-) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
-    """Async decorator: run LoopGuard.check before the tool body."""
-
-    def decorator(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
-        name = tool_name or func.__name__
-
-        @functools.wraps(func)
-        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            guard.check(
-                name,
-                args,
-                dict(kwargs),
-                side_effect_class=side_effect_class,
-                consecutive_soft_override=consecutive_soft,
-            )
-            return await func(*args, **kwargs)
-
-        _mark_loop_guarded(wrapper)
-        return wrapper
-
-    return decorator
-
-
-def loop_guard_sync(
-    guard: LoopGuard,
-    *,
-    tool_name: str | None = None,
-    side_effect_class: SideEffectClass | None = None,
-    consecutive_soft: int | None = None,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Sync decorator: run LoopGuard.check before the tool body."""
-
-    def decorator(func: Callable[P, R]) -> Callable[P, R]:
-        name = tool_name or func.__name__
-
-        @functools.wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            guard.check(
-                name,
-                args,
-                dict(kwargs),
-                side_effect_class=side_effect_class,
-                consecutive_soft_override=consecutive_soft,
-            )
-            return func(*args, **kwargs)
-
-        _mark_loop_guarded(wrapper)
-        return wrapper
-
-    return decorator
-
-
-def apply_loop_guard(
-    func: Callable[..., Any],
-    guard: LoopGuard,
-    *,
-    tool_name: str | None = None,
-    side_effect_class: SideEffectClass | None = None,
-    consecutive_soft: int | None = None,
-) -> Callable[..., Any]:
-    """Apply sync or async loop_guard wrapper based on ``func``."""
-    name = tool_name or getattr(func, "__name__", "tool")
-    if inspect.iscoroutinefunction(func):
-        return loop_guard(
-            guard,
-            tool_name=name,
-            side_effect_class=side_effect_class,
-            consecutive_soft=consecutive_soft,
-        )(func)
-    return loop_guard_sync(
-        guard,
-        tool_name=name,
+) -> None:
+    guard.check(
+        name,
+        args,
+        dict(kwargs),
         side_effect_class=side_effect_class,
-        consecutive_soft=consecutive_soft,
-    )(func)
+        consecutive_soft_override=consecutive_soft,
+    )
+
+
+loop_guard, loop_guard_sync, apply_loop_guard = make_guard_decorators(
+    "_mycelium_loop_guarded",
+    _loop_check,
+    async_doc="Async decorator: run LoopGuard.check before the tool body.",
+    sync_doc="Sync decorator: run LoopGuard.check before the tool body.",
+    apply_doc="Apply sync or async loop_guard wrapper based on ``func``.",
+)
 
 
 __all__ = [

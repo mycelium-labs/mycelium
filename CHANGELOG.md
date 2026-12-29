@@ -5,6 +5,11 @@ small PyPI versions. Pre-release checklist: [sdk/docs/RELEASE.md](sdk/docs/RELEA
 
 ## Unreleased
 
+### Runtime
+
+- Share the sync/async decorator-pair and dispatch boilerplate across the
+  budget, loop, scope, and state-authority guards.
+
 ## 1.38.8 (2026-11-29)
 
 ### Fixed
